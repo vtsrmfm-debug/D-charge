@@ -1,0 +1,782 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pilier 4 : Filet de sécurité global par défaut (tout refuser)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitives globales durcies
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedManager() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'vt.srmfm@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function operationBelongsToManager(opId) {
+      return isValidId(opId)
+        && existsAfter(/databases/$(database)/documents/operations/$(opId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Anti-Update-Gap, sans existing() ni diff())
+    // -------------------------------------------------------------------------
+    function isValidOperation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'code', 'titre', 'categorie', 'modeGestion', 'statut',
+          'dateDebut', 'uniteMesure', 'quantiteInitiale', 'requireUniqueDocRef',
+          'formVersion', 'transactionCounter', 'dechargeCounter',
+          'totalTransactions', 'totalQuantiteDistribuee', 'totalQuantiteRestituee',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'code', 'titre', 'description', 'categorie', 'modeGestion',
+          'statut', 'dateDebut', 'dateCloture', 'uniteMesure', 'quantiteInitiale',
+          'infosComplementaires', 'requireUniqueDocRef', 'formVersion',
+          'transactionCounter', 'dechargeCounter', 'totalTransactions',
+          'totalQuantiteDistribuee', 'totalQuantiteRestituee', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isNonEmptyStr(data.code, 40)
+        && isNonEmptyStr(data.titre, 200)
+        && (!('description' in data) || isOptStr(data.description, 2000))
+        && isNonEmptyStr(data.categorie, 80)
+        && data.modeGestion in ['stock', 'pret_restitution', 'remise_simple']
+        && data.statut in ['brouillon', 'active', 'suspendue', 'cloturee', 'archivee']
+        && isNonEmptyStr(data.dateDebut, 32)
+        && (!('dateCloture' in data) || isOptStr(data.dateCloture, 32))
+        && isNonEmptyStr(data.uniteMesure, 40)
+        && isNonNegNum(data.quantiteInitiale)
+        && (!('infosComplementaires' in data) || isOptStr(data.infosComplementaires, 2000))
+        && data.requireUniqueDocRef is bool
+        && data.formVersion is int && data.formVersion >= 1
+        && data.transactionCounter is int && data.transactionCounter >= 0
+        && data.dechargeCounter is int && data.dechargeCounter >= 0
+        && data.totalTransactions is int && data.totalTransactions >= 0
+        && isNonNegNum(data.totalQuantiteDistribuee)
+        && isNonNegNum(data.totalQuantiteRestituee)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFormTemplate(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'version', 'fields', 'tableColumns',
+          'dechargeConfig', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'version', 'fields', 'tableColumns',
+          'dechargeConfig', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && data.version is int && data.version >= 1
+        && data.fields is list && data.fields.size() <= 60
+        && (data.fields.size() == 0 || data.fields[0] is map)
+        && data.tableColumns is list && data.tableColumns.size() <= 20
+        && (data.tableColumns.size() == 0 || data.tableColumns[0] is map)
+        && data.dechargeConfig is map
+        && data.dechargeConfig.keys().size() <= 30
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOperationStock(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'designation', 'unite',
+          'quantiteInitiale', 'quantiteEntree', 'quantiteDistribuee',
+          'quantiteRetournee', 'quantiteDisponible', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'inventoryItemId', 'designation', 'reference',
+          'unite', 'quantiteInitiale', 'quantiteEntree', 'quantiteDistribuee',
+          'quantiteRetournee', 'quantiteDisponible', 'seuilAlerte',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && (!('inventoryItemId' in data) || isOptStr(data.inventoryItemId, 128))
+        && isNonEmptyStr(data.designation, 200)
+        && (!('reference' in data) || isOptStr(data.reference, 100))
+        && isNonEmptyStr(data.unite, 40)
+        && isNonNegNum(data.quantiteInitiale)
+        && isNonNegNum(data.quantiteEntree)
+        && isNonNegNum(data.quantiteDistribuee)
+        && isNonNegNum(data.quantiteRetournee)
+        && isNonNegNum(data.quantiteDisponible)
+        && (!('seuilAlerte' in data) || isNonNegNum(data.seuilAlerte))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReusableAsset(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'designation', 'reference', 'statut',
+          'etatActuel', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'inventoryItemId', 'designation', 'reference',
+          'numeroSerie', 'statut', 'etatActuel', 'currentBeneficiaireId',
+          'currentBeneficiaireNom', 'currentTransactionId', 'dateRemise',
+          'dateEcheance', 'observations', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && (!('inventoryItemId' in data) || isOptStr(data.inventoryItemId, 128))
+        && isNonEmptyStr(data.designation, 200)
+        && isNonEmptyStr(data.reference, 100)
+        && (!('numeroSerie' in data) || isOptStr(data.numeroSerie, 100))
+        && data.statut in ['disponible', 'prete', 'hors_service']
+        && isNonEmptyStr(data.etatActuel, 120)
+        && (!('currentBeneficiaireId' in data) || isOptStr(data.currentBeneficiaireId, 128))
+        && (!('currentBeneficiaireNom' in data) || isOptStr(data.currentBeneficiaireNom, 160))
+        && (!('currentTransactionId' in data) || isOptStr(data.currentTransactionId, 128))
+        && (!('dateRemise' in data) || isOptStr(data.dateRemise, 40))
+        && (!('dateEcheance' in data) || isOptStr(data.dateEcheance, 40))
+        && (!('observations' in data) || isOptStr(data.observations, 500))
+        && (data.statut != 'prete' || (
+          'currentBeneficiaireId' in data && isNonEmptyStr(data.currentBeneficiaireId, 128)
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsedDocRef(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'reference', 'transactionId', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'reference', 'transactionId', 'beneficiaireNom', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && isNonEmptyStr(data.reference, 120)
+        && isValidId(data.transactionId)
+        && (!('beneficiaireNom' in data) || isOptStr(data.beneficiaireNom, 160))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBeneficiaire(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nomComplet', 'matricule', 'cin', 'fonction',
+          'service', 'direction', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nomComplet', 'matricule', 'cin', 'fonction',
+          'service', 'agence', 'direction', 'telephone', 'observations',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isNonEmptyStr(data.nomComplet, 160)
+        && isNonEmptyStr(data.matricule, 60)
+        && isOptStr(data.cin, 40)
+        && isOptStr(data.fonction, 120)
+        && isOptStr(data['service'], 120)
+        && (!('agence' in data) || isOptStr(data.agence, 120))
+        && isOptStr(data.direction, 140)
+        && (!('telephone' in data) || isOptStr(data.telephone, 40))
+        && (!('observations' in data) || isOptStr(data.observations, 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'designation', 'reference', 'categorie',
+          'uniteMesure', 'typeArticle', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'designation', 'reference', 'categorie', 'description',
+          'uniteMesure', 'typeArticle', 'infosComplementaires',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isNonEmptyStr(data.designation, 200)
+        && isOptStr(data.reference, 100)
+        && isNonEmptyStr(data.categorie, 80)
+        && (!('description' in data) || isOptStr(data.description, 1000))
+        && isNonEmptyStr(data.uniteMesure, 40)
+        && data.typeArticle in ['consommable', 'reutilisable', 'document']
+        && (!('infosComplementaires' in data) || isOptStr(data.infosComplementaires, 1000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'operationTitre', 'numero', 'typeMouvement',
+          'statut', 'dateTransaction', 'beneficiaireId', 'beneficiaireSnapshot',
+          'customFieldValues', 'formTemplateSnapshot', 'totalQuantite',
+          'itemCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'operationTitre', 'operationCategorie', 'numero',
+          'typeMouvement', 'statut', 'dateTransaction', 'beneficiaireId',
+          'beneficiaireSnapshot', 'customFieldValues', 'formTemplateSnapshot',
+          'totalQuantite', 'itemCount', 'observations', 'recuperateurNom',
+          'dechargeId', 'dechargeNumero', 'motifAnnulation',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && isNonEmptyStr(data.operationTitre, 200)
+        && (!('operationCategorie' in data) || isOptStr(data.operationCategorie, 80))
+        && isNonEmptyStr(data.numero, 60)
+        && data.typeMouvement in ['remise', 'restitution', 'echange', 'dotation_complementaire']
+        && data.statut in ['validee', 'annulee']
+        && isNonEmptyStr(data.dateTransaction, 40)
+        && isValidId(data.beneficiaireId)
+        && data.beneficiaireSnapshot is map && data.beneficiaireSnapshot.keys().size() <= 20
+        && data.customFieldValues is map && data.customFieldValues.keys().size() <= 80
+        && data.formTemplateSnapshot is map && data.formTemplateSnapshot.keys().size() <= 20
+        && isNonNegNum(data.totalQuantite)
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 200
+        && (!('observations' in data) || isOptStr(data.observations, 2000))
+        && (!('recuperateurNom' in data) || isOptStr(data.recuperateurNom, 160))
+        && (!('dechargeId' in data) || isOptStr(data.dechargeId, 128))
+        && (!('dechargeNumero' in data) || isOptStr(data.dechargeNumero, 60))
+        && (!('motifAnnulation' in data) || isOptStr(data.motifAnnulation, 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransactionItem(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'transactionId', 'designation', 'quantite', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'transactionId', 'transactionNumero',
+          'beneficiaireId', 'beneficiaireNom', 'stockId', 'reusableAssetId',
+          'designation', 'reference', 'quantite', 'etat', 'observation',
+          'customColumns', 'dateTransaction', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && isValidId(data.transactionId)
+        && (!('transactionNumero' in data) || isOptStr(data.transactionNumero, 60))
+        && (!('beneficiaireId' in data) || isOptStr(data.beneficiaireId, 128))
+        && (!('beneficiaireNom' in data) || isOptStr(data.beneficiaireNom, 160))
+        && (!('stockId' in data) || isOptStr(data.stockId, 128))
+        && (!('reusableAssetId' in data) || isOptStr(data.reusableAssetId, 128))
+        && isNonEmptyStr(data.designation, 200)
+        && (!('reference' in data) || isOptStr(data.reference, 120))
+        && isNonNegNum(data.quantite) && data.quantite > 0
+        && (!('etat' in data) || isOptStr(data.etat, 100))
+        && (!('observation' in data) || isOptStr(data.observation, 500))
+        && (!('customColumns' in data) || (data.customColumns is map && data.customColumns.keys().size() <= 30))
+        && (!('dateTransaction' in data) || isOptStr(data.dateTransaction, 40))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidInventoryMovement(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'stockId', 'designation', 'typeMouvement',
+          'quantite', 'stockAvant', 'stockApres', 'motif', 'dateMouvement', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'stockId', 'transactionId', 'designation',
+          'typeMouvement', 'quantite', 'stockAvant', 'stockApres', 'motif',
+          'dateMouvement', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && isValidId(data.stockId)
+        && (!('transactionId' in data) || isOptStr(data.transactionId, 128))
+        && isNonEmptyStr(data.designation, 200)
+        && data.typeMouvement in ['initial', 'entree', 'sortie', 'retour', 'correction']
+        && isNonNegNum(data.quantite)
+        && isNonNegNum(data.stockAvant)
+        && isNonNegNum(data.stockApres)
+        && isNonEmptyStr(data.motif, 500)
+        && isNonEmptyStr(data.dateMouvement, 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDecharge(data) {
+      return data.keys().hasAll([
+          'ownerId', 'operationId', 'transactionId', 'numero', 'typeDecharge',
+          'operationTitre', 'dateEdition', 'beneficiaireNom', 'snapshot',
+          'reprintCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'transactionId', 'numero', 'typeDecharge',
+          'operationTitre', 'dateEdition', 'beneficiaireId', 'beneficiaireNom',
+          'beneficiaireMatricule', 'snapshot', 'reprintCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.operationId)
+        && isValidId(data.transactionId)
+        && isNonEmptyStr(data.numero, 60)
+        && data.typeDecharge in ['remise', 'restitution', 'echange', 'dotation_complementaire']
+        && isNonEmptyStr(data.operationTitre, 200)
+        && isNonEmptyStr(data.dateEdition, 40)
+        && (!('beneficiaireId' in data) || isOptStr(data.beneficiaireId, 128))
+        && isNonEmptyStr(data.beneficiaireNom, 160)
+        && (!('beneficiaireMatricule' in data) || isOptStr(data.beneficiaireMatricule, 60))
+        && data.snapshot is map && data.snapshot.keys().size() <= 30
+        && data.reprintCount is int && data.reprintCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'ownerId', 'entityType', 'entityId', 'action', 'motif', 'actorEmail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'operationId', 'entityType', 'entityId', 'action',
+          'motif', 'details', 'actorEmail', 'createdAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && (!('operationId' in data) || isOptStr(data.operationId, 128))
+        && isNonEmptyStr(data.entityType, 60)
+        && isNonEmptyStr(data.entityId, 128)
+        && isNonEmptyStr(data.action, 80)
+        && isNonEmptyStr(data.motif, 1000)
+        && (!('details' in data) || isOptStr(data.details, 2000))
+        && data.actorEmail == 'vt.srmfm@gmail.com'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nomSociete', 'directionProvinciale', 'gestionnaireNom',
+          'gestionnaireQualite', 'prefixeDecharge', 'globalDechargeSeq',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nomSociete', 'directionProvinciale', 'gestionnaireNom',
+          'gestionnaireQualite', 'adresse', 'prefixeDecharge', 'mentionStandard',
+          'logoDataUrl', 'globalDechargeSeq', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isNonEmptyStr(data.nomSociete, 160)
+        && isNonEmptyStr(data.directionProvinciale, 160)
+        && isNonEmptyStr(data.gestionnaireNom, 120)
+        && isNonEmptyStr(data.gestionnaireQualite, 120)
+        && (!('adresse' in data) || isOptStr(data.adresse, 300))
+        && isNonEmptyStr(data.prefixeDecharge, 20)
+        && (!('mentionStandard' in data) || isOptStr(data.mentionStandard, 1000))
+        && (!('logoDataUrl' in data) || isOptStr(data.logoDataUrl, 120000))
+        && data.globalDechargeSeq is int && data.globalDechargeSeq >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Règles par collection
+    // -------------------------------------------------------------------------
+    match /test/{docId} {
+      allow get: if isVerifiedManager() && docId == 'connection';
+    }
+
+    match /operations/{operationId} {
+      allow get: if isVerifiedManager()
+        && isValidId(operationId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(operationId)
+        && isValidOperation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedManager()
+        && isValidId(operationId)
+        && isValidOperation(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 : Mise à jour des paramètres généraux / statut / formulaire
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'titre', 'description', 'categorie', 'dateDebut', 'dateCloture',
+              'uniteMesure', 'infosComplementaires', 'requireUniqueDocRef',
+              'statut', 'formVersion', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2 : Incrémentation atomique des compteurs lors d'une transaction
+          (
+            existing().statut == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'transactionCounter', 'dechargeCounter', 'totalTransactions',
+              'totalQuantiteDistribuee', 'totalQuantiteRestituee', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /formTemplates/{templateId} {
+      allow get: if isVerifiedManager()
+        && isValidId(templateId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(templateId)
+        && isValidFormTemplate(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if isVerifiedManager()
+        && isValidId(templateId)
+        && isValidFormTemplate(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().operationId == existing().operationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'fields', 'tableColumns', 'dechargeConfig', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /operationStocks/{stockId} {
+      allow get: if isVerifiedManager()
+        && isValidId(stockId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(stockId)
+        && isValidOperationStock(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if isVerifiedManager()
+        && isValidId(stockId)
+        && isValidOperationStock(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().operationId == existing().operationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 : Mouvement de stock (entrée, sortie, retour, correction)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'quantiteEntree', 'quantiteDistribuee', 'quantiteRetournee',
+            'quantiteDisponible', 'seuilAlerte', 'updatedAt'
+          ])
+          ||
+          // Action 2 : Mise à jour fiche article de stock
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'designation', 'reference', 'unite', 'seuilAlerte', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    match /reusableAssets/{assetId} {
+      allow get: if isVerifiedManager()
+        && isValidId(assetId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(assetId)
+        && isValidReusableAsset(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if isVerifiedManager()
+        && isValidId(assetId)
+        && isValidReusableAsset(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().operationId == existing().operationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 : Prêt / Remise (uniquement si disponible ou réaffectation contrôlée)
+          (
+            existing().statut == 'disponible'
+            && incoming().statut == 'prete'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'statut', 'etatActuel', 'currentBeneficiaireId',
+              'currentBeneficiaireNom', 'currentTransactionId',
+              'dateRemise', 'dateEcheance', 'observations', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2 : Restitution (retour à disponible)
+          (
+            existing().statut == 'prete'
+            && incoming().statut == 'disponible'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'statut', 'etatActuel', 'currentBeneficiaireId',
+              'currentBeneficiaireNom', 'currentTransactionId',
+              'dateRemise', 'dateEcheance', 'observations', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3 : Maintenance / édition métadonnées hors prêt actif
+          (
+            existing().statut != 'prete'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'designation', 'reference', 'numeroSerie', 'statut',
+              'etatActuel', 'observations', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /usedDocRefs/{refId} {
+      allow get: if isVerifiedManager()
+        && isValidId(refId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(refId)
+        && isValidUsedDocRef(incoming())
+        && incoming().createdAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if false;
+      allow delete: if isVerifiedManager()
+        && isValidId(refId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /beneficiaires/{beneficiaireId} {
+      allow get: if isVerifiedManager()
+        && isValidId(beneficiaireId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(beneficiaireId)
+        && isValidBeneficiaire(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedManager()
+        && isValidId(beneficiaireId)
+        && isValidBeneficiaire(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nomComplet', 'matricule', 'cin', 'fonction', 'service',
+          'agence', 'direction', 'telephone', 'observations', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /inventoryItems/{itemId} {
+      allow get: if isVerifiedManager()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedManager()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'designation', 'reference', 'categorie', 'description',
+          'uniteMesure', 'typeArticle', 'infosComplementaires', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /transactions/{transactionId} {
+      allow get: if isVerifiedManager()
+        && isValidId(transactionId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && incoming().statut == 'validee'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if isVerifiedManager()
+        && isValidId(transactionId)
+        && isValidTransaction(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().operationId == existing().operationId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 : Rattachement immédiat du numéro de décharge à la création
+          (
+            existing().statut == 'validee'
+            && incoming().statut == 'validee'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'dechargeId', 'dechargeNumero', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2 : Annulation motivée (jamais de suppression silencieuse)
+          (
+            existing().statut == 'validee'
+            && incoming().statut == 'annulee'
+            && isNonEmptyStr(incoming().motifAnnulation, 500)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'statut', 'motifAnnulation', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /transactionItems/{itemId} {
+      allow get: if isVerifiedManager()
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(itemId)
+        && isValidTransactionItem(incoming())
+        && incoming().createdAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update, delete: if false;
+    }
+
+    match /inventoryMovements/{movementId} {
+      allow get: if isVerifiedManager()
+        && isValidId(movementId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(movementId)
+        && isValidInventoryMovement(incoming())
+        && incoming().createdAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update, delete: if false;
+    }
+
+    match /decharges/{dechargeId} {
+      allow get: if isVerifiedManager()
+        && isValidId(dechargeId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(dechargeId)
+        && isValidDecharge(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && operationBelongsToManager(incoming().operationId);
+      allow update: if isVerifiedManager()
+        && isValidId(dechargeId)
+        && isValidDecharge(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().operationId == existing().operationId
+        && incoming().transactionId == existing().transactionId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'reprintCount', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isVerifiedManager()
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(logId)
+        && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /appSettings/{settingsId} {
+      allow get: if isVerifiedManager()
+        && isValidId(settingsId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isVerifiedManager()
+        && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedManager()
+        && isValidId(settingsId)
+        && isValidAppSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedManager()
+        && isValidId(settingsId)
+        && isValidAppSettings(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'nomSociete', 'directionProvinciale', 'gestionnaireNom',
+          'gestionnaireQualite', 'adresse', 'prefixeDecharge',
+          'mentionStandard', 'logoDataUrl', 'globalDechargeSeq', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

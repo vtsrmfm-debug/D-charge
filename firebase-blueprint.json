@@ -1,0 +1,473 @@
+{
+  "entities": {
+    "Operation": {
+      "title": "Operation",
+      "description": "Dossier principal d'une opération administrative regroupant toutes ses transactions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 40 },
+        "titre": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "categorie": { "type": "string", "maxLength": 80 },
+        "modeGestion": { "type": "string", "enum": ["stock", "pret_restitution", "remise_simple"] },
+        "statut": { "type": "string", "enum": ["brouillon", "active", "suspendue", "cloturee", "archivee"] },
+        "dateDebut": { "type": "string", "maxLength": 32 },
+        "dateCloture": { "type": "string", "maxLength": 32 },
+        "uniteMesure": { "type": "string", "maxLength": 40 },
+        "quantiteInitiale": { "type": "number" },
+        "infosComplementaires": { "type": "string", "maxLength": 2000 },
+        "requireUniqueDocRef": { "type": "boolean" },
+        "formVersion": { "type": "number" },
+        "transactionCounter": { "type": "number" },
+        "dechargeCounter": { "type": "number" },
+        "totalTransactions": { "type": "number" },
+        "totalQuantiteDistribuee": { "type": "number" },
+        "totalQuantiteRestituee": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "code",
+        "titre",
+        "categorie",
+        "modeGestion",
+        "statut",
+        "dateDebut",
+        "uniteMesure",
+        "quantiteInitiale",
+        "requireUniqueDocRef",
+        "formVersion",
+        "transactionCounter",
+        "dechargeCounter",
+        "totalTransactions",
+        "totalQuantiteDistribuee",
+        "totalQuantiteRestituee",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FormTemplate": {
+      "title": "FormTemplate",
+      "description": "Modèle de formulaire personnalisé et configuration de décharge PDF par opération et version.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "version": { "type": "number" },
+        "fields": { "type": "array" },
+        "tableColumns": { "type": "array" },
+        "dechargeConfig": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "version",
+        "fields",
+        "tableColumns",
+        "dechargeConfig",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OperationStock": {
+      "title": "OperationStock",
+      "description": "Ligne de stock par article rattachée à une opération principale.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inventoryItemId": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 200 },
+        "reference": { "type": "string", "maxLength": 100 },
+        "unite": { "type": "string", "maxLength": 40 },
+        "quantiteInitiale": { "type": "number" },
+        "quantiteEntree": { "type": "number" },
+        "quantiteDistribuee": { "type": "number" },
+        "quantiteRetournee": { "type": "number" },
+        "quantiteDisponible": { "type": "number" },
+        "seuilAlerte": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "designation",
+        "unite",
+        "quantiteInitiale",
+        "quantiteEntree",
+        "quantiteDistribuee",
+        "quantiteRetournee",
+        "quantiteDisponible",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReusableAsset": {
+      "title": "ReusableAsset",
+      "description": "Bien réutilisable individuel suivi en mode Remise et Restitution.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "inventoryItemId": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 200 },
+        "reference": { "type": "string", "maxLength": 100 },
+        "numeroSerie": { "type": "string", "maxLength": 100 },
+        "statut": { "type": "string", "enum": ["disponible", "prete", "hors_service"] },
+        "etatActuel": { "type": "string", "maxLength": 120 },
+        "currentBeneficiaireId": { "type": "string", "maxLength": 128 },
+        "currentBeneficiaireNom": { "type": "string", "maxLength": 160 },
+        "currentTransactionId": { "type": "string", "maxLength": 128 },
+        "dateRemise": { "type": "string", "maxLength": 40 },
+        "dateEcheance": { "type": "string", "maxLength": 40 },
+        "observations": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "designation",
+        "reference",
+        "statut",
+        "etatActuel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UsedDocRef": {
+      "title": "UsedDocRef",
+      "description": "Garde d'unicité empêchant la remise en double d'une référence de document au sein d'une opération.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reference": { "type": "string", "maxLength": 120 },
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "beneficiaireNom": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "reference",
+        "transactionId",
+        "createdAt"
+      ]
+    },
+    "Beneficiaire": {
+      "title": "Beneficiaire",
+      "description": "Fiche centralisée d'un agent ou bénéficiaire.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomComplet": { "type": "string", "maxLength": 160 },
+        "matricule": { "type": "string", "maxLength": 60 },
+        "cin": { "type": "string", "maxLength": 40 },
+        "fonction": { "type": "string", "maxLength": 120 },
+        "service": { "type": "string", "maxLength": 120 },
+        "agence": { "type": "string", "maxLength": 120 },
+        "direction": { "type": "string", "maxLength": 140 },
+        "telephone": { "type": "string", "maxLength": 40 },
+        "observations": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "nomComplet",
+        "matricule",
+        "cin",
+        "fonction",
+        "service",
+        "direction",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Catalogue réutilisable d'articles, fournitures, documents et équipements.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "designation": { "type": "string", "maxLength": 200 },
+        "reference": { "type": "string", "maxLength": 100 },
+        "categorie": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "uniteMesure": { "type": "string", "maxLength": 40 },
+        "typeArticle": { "type": "string", "enum": ["consommable", "reutilisable", "document"] },
+        "infosComplementaires": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "designation",
+        "reference",
+        "categorie",
+        "uniteMesure",
+        "typeArticle",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Mouvement validé (remise, restitution, échange) appartenant à une opération principale avec instantané complet du formulaire.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationTitre": { "type": "string", "maxLength": 200 },
+        "operationCategorie": { "type": "string", "maxLength": 80 },
+        "numero": { "type": "string", "maxLength": 60 },
+        "typeMouvement": { "type": "string", "enum": ["remise", "restitution", "echange", "dotation_complementaire"] },
+        "statut": { "type": "string", "enum": ["validee", "annulee"] },
+        "dateTransaction": { "type": "string", "maxLength": 40 },
+        "beneficiaireId": { "type": "string", "maxLength": 128 },
+        "beneficiaireSnapshot": { "type": "object" },
+        "customFieldValues": { "type": "object" },
+        "formTemplateSnapshot": { "type": "object" },
+        "totalQuantite": { "type": "number" },
+        "itemCount": { "type": "number" },
+        "observations": { "type": "string", "maxLength": 2000 },
+        "recuperateurNom": { "type": "string", "maxLength": 160 },
+        "dechargeId": { "type": "string", "maxLength": 128 },
+        "dechargeNumero": { "type": "string", "maxLength": 60 },
+        "motifAnnulation": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "operationTitre",
+        "numero",
+        "typeMouvement",
+        "statut",
+        "dateTransaction",
+        "beneficiaireId",
+        "beneficiaireSnapshot",
+        "customFieldValues",
+        "formTemplateSnapshot",
+        "totalQuantite",
+        "itemCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TransactionItem": {
+      "title": "TransactionItem",
+      "description": "Article ou document individuel inclus dans une transaction.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionNumero": { "type": "string", "maxLength": 60 },
+        "beneficiaireId": { "type": "string", "maxLength": 128 },
+        "beneficiaireNom": { "type": "string", "maxLength": 160 },
+        "stockId": { "type": "string", "maxLength": 128 },
+        "reusableAssetId": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 200 },
+        "reference": { "type": "string", "maxLength": 120 },
+        "quantite": { "type": "number" },
+        "etat": { "type": "string", "maxLength": 100 },
+        "observation": { "type": "string", "maxLength": 500 },
+        "customColumns": { "type": "object" },
+        "dateTransaction": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "transactionId",
+        "designation",
+        "quantite",
+        "createdAt"
+      ]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Mouvement d'entrée, sortie, retour ou correction de stock.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stockId": { "type": "string", "maxLength": 128 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "designation": { "type": "string", "maxLength": 200 },
+        "typeMouvement": { "type": "string", "enum": ["initial", "entree", "sortie", "retour", "correction"] },
+        "quantite": { "type": "number" },
+        "stockAvant": { "type": "number" },
+        "stockApres": { "type": "number" },
+        "motif": { "type": "string", "maxLength": 500 },
+        "dateMouvement": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "stockId",
+        "designation",
+        "typeMouvement",
+        "quantite",
+        "stockAvant",
+        "stockApres",
+        "motif",
+        "dateMouvement",
+        "createdAt"
+      ]
+    },
+    "Decharge": {
+      "title": "Decharge",
+      "description": "Décharge administrative archivée et réimprimable liée à une transaction.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "numero": { "type": "string", "maxLength": 60 },
+        "typeDecharge": { "type": "string", "enum": ["remise", "restitution", "echange", "dotation_complementaire"] },
+        "operationTitre": { "type": "string", "maxLength": 200 },
+        "dateEdition": { "type": "string", "maxLength": 40 },
+        "beneficiaireId": { "type": "string", "maxLength": 128 },
+        "beneficiaireNom": { "type": "string", "maxLength": 160 },
+        "beneficiaireMatricule": { "type": "string", "maxLength": 60 },
+        "snapshot": { "type": "object" },
+        "reprintCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "operationId",
+        "transactionId",
+        "numero",
+        "typeDecharge",
+        "operationTitre",
+        "dateEdition",
+        "beneficiaireNom",
+        "snapshot",
+        "reprintCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Journal immuable des créations, corrections et clôtures.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "operationId": { "type": "string", "maxLength": 128 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "motif": { "type": "string", "maxLength": 1000 },
+        "details": { "type": "string", "maxLength": 2000 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "entityType",
+        "entityId",
+        "action",
+        "motif",
+        "actorEmail",
+        "createdAt"
+      ]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Paramètres administratifs de la Direction Provinciale et personnalisation globale des décharges.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nomSociete": { "type": "string", "maxLength": 160 },
+        "directionProvinciale": { "type": "string", "maxLength": 160 },
+        "gestionnaireNom": { "type": "string", "maxLength": 120 },
+        "gestionnaireQualite": { "type": "string", "maxLength": 120 },
+        "adresse": { "type": "string", "maxLength": 300 },
+        "prefixeDecharge": { "type": "string", "maxLength": 20 },
+        "mentionStandard": { "type": "string", "maxLength": 1000 },
+        "logoDataUrl": { "type": "string", "maxLength": 120000 },
+        "globalDechargeSeq": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "nomSociete",
+        "directionProvinciale",
+        "gestionnaireNom",
+        "gestionnaireQualite",
+        "prefixeDecharge",
+        "globalDechargeSeq",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/operations/{operationId}": {
+      "schema": { "$ref": "#/entities/Operation" },
+      "description": "Opérations principales créées par le gestionnaire."
+    },
+    "/formTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/FormTemplate" },
+      "description": "Modèles de formulaires personnalisés par opération."
+    },
+    "/operationStocks/{stockId}": {
+      "schema": { "$ref": "#/entities/OperationStock" },
+      "description": "Lignes de stock par article pour les opérations avec gestion de stock."
+    },
+    "/reusableAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/ReusableAsset" },
+      "description": "Équipements individuels suivis en prêt et restitution."
+    },
+    "/usedDocRefs/{refId}": {
+      "schema": { "$ref": "#/entities/UsedDocRef" },
+      "description": "Index d'unicité des références de documents remises."
+    },
+    "/beneficiaires/{beneficiaireId}": {
+      "schema": { "$ref": "#/entities/Beneficiaire" },
+      "description": "Base centralisée des bénéficiaires."
+    },
+    "/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Catalogue des articles et équipements réutilisables."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Transactions rattachées à une opération principale."
+    },
+    "/transactionItems/{itemId}": {
+      "schema": { "$ref": "#/entities/TransactionItem" },
+      "description": "Lignes d'articles de chaque transaction."
+    },
+    "/inventoryMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Historique complet des mouvements de stock."
+    },
+    "/decharges/{dechargeId}": {
+      "schema": { "$ref": "#/entities/Decharge" },
+      "description": "Décharges PDF générées et archivées."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Journal immuable d'audit et de traçabilité."
+    },
+    "/appSettings/{settingsId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Configuration administrative du gestionnaire."
+    }
+  }
+}

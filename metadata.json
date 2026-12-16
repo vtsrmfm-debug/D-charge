@@ -1,0 +1,6 @@
+{
+  "name": "Registre Provincial — Gestion des Remises & Dotations",
+  "description": "Application administrative de gestion centralisée des opérations de remise, distribution, prêt, restitution, stocks et décharges PDF au sein d'une Direction Provinciale.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
