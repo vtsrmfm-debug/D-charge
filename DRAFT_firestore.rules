@@ -421,7 +421,7 @@ service cloud.firestore {
     match /operations/{operationId} {
       allow get: if isVerifiedManager()
         && isValidId(operationId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -461,7 +461,7 @@ service cloud.firestore {
     match /formTemplates/{templateId} {
       allow get: if isVerifiedManager()
         && isValidId(templateId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -487,7 +487,7 @@ service cloud.firestore {
     match /operationStocks/{stockId} {
       allow get: if isVerifiedManager()
         && isValidId(stockId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -522,7 +522,7 @@ service cloud.firestore {
     match /reusableAssets/{assetId} {
       allow get: if isVerifiedManager()
         && isValidId(assetId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -577,7 +577,7 @@ service cloud.firestore {
     match /usedDocRefs/{refId} {
       allow get: if isVerifiedManager()
         && isValidId(refId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -594,7 +594,7 @@ service cloud.firestore {
     match /beneficiaires/{beneficiaireId} {
       allow get: if isVerifiedManager()
         && isValidId(beneficiaireId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -619,7 +619,7 @@ service cloud.firestore {
     match /inventoryItems/{itemId} {
       allow get: if isVerifiedManager()
         && isValidId(itemId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -644,7 +644,7 @@ service cloud.firestore {
     match /transactions/{transactionId} {
       allow get: if isVerifiedManager()
         && isValidId(transactionId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -688,7 +688,7 @@ service cloud.firestore {
     match /transactionItems/{itemId} {
       allow get: if isVerifiedManager()
         && isValidId(itemId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -702,7 +702,7 @@ service cloud.firestore {
     match /inventoryMovements/{movementId} {
       allow get: if isVerifiedManager()
         && isValidId(movementId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -716,7 +716,7 @@ service cloud.firestore {
     match /decharges/{dechargeId} {
       allow get: if isVerifiedManager()
         && isValidId(dechargeId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -743,7 +743,7 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow get: if isVerifiedManager()
         && isValidId(logId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()
@@ -756,7 +756,7 @@ service cloud.firestore {
     match /appSettings/{settingsId} {
       allow get: if isVerifiedManager()
         && isValidId(settingsId)
-        && existing().ownerId == request.auth.uid;
+        && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isVerifiedManager()
         && existing().ownerId == request.auth.uid;
       allow create: if isVerifiedManager()

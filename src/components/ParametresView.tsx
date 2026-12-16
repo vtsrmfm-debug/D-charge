@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
-import { Download, FileSpreadsheet, Save, Upload } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Cloud, Download, FileSpreadsheet, HardDrive, Save, Upload } from 'lucide-react';
 import { AppSettings } from '../types/domain';
 import { WorkspaceData } from '../services/firestoreService';
 
 interface ParametresViewProps {
   settings: AppSettings;
   workspaceData: WorkspaceData;
+  storageMode: 'local' | 'cloud';
+  userEmail?: string | null;
+  onEnableCloud: () => Promise<void>;
+  onSwitchToLocal: () => void;
   onSaveSettings: (
     patch: Partial<
       Pick<
@@ -26,6 +30,10 @@ interface ParametresViewProps {
 export function ParametresView({
   settings,
   workspaceData,
+  storageMode,
+  userEmail,
+  onEnableCloud,
+  onSwitchToLocal,
   onSaveSettings,
 }: ParametresViewProps) {
   const [form, setForm] = useState({
@@ -41,6 +49,19 @@ export function ParametresView({
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
   const [logoError, setLogoError] = useState('');
+
+  useEffect(() => {
+    setForm({
+      nomSociete: settings.nomSociete,
+      directionProvinciale: settings.directionProvinciale,
+      gestionnaireNom: settings.gestionnaireNom,
+      gestionnaireQualite: settings.gestionnaireQualite,
+      adresse: settings.adresse || '',
+      prefixeDecharge: settings.prefixeDecharge,
+      mentionStandard: settings.mentionStandard || '',
+      logoDataUrl: settings.logoDataUrl || '',
+    });
+  }, [settings]);
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     setLogoError('');
@@ -298,6 +319,41 @@ export function ParametresView({
         </div>
       </form>
 
+      {/* Mode d'enregistrement */}
+      <div className="bg-white border border-slate-200 rounded-md p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Mode d’enregistrement des données
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {storageMode === 'cloud'
+                ? `Synchronisation Cloud Firestore active avec le compte ${userEmail || ''}.`
+                : 'Mode local actif : accès direct sans compte, persistant sur cet appareil.'}
+            </p>
+          </div>
+          {storageMode === 'local' ? (
+            <button
+              type="button"
+              onClick={onEnableCloud}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#1E3A5F] bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              Connecter un compte Google (Cloud)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onSwitchToLocal}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50 whitespace-nowrap"
+            >
+              <HardDrive className="w-3.5 h-3.5" />
+              Revenir en mode local (sans compte)
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Exportation et sauvegarde */}
       <div className="bg-white border border-slate-200 rounded-md p-6 space-y-4">
         <div>
@@ -305,7 +361,7 @@ export function ParametresView({
             Exportation et sauvegarde des données
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Téléchargez une archive complète de votre base Firestore (opérations, transactions,
+            Téléchargez une archive complète de votre base (opérations, transactions,
             bénéficiaires, stocks, décharges et journal d’audit) ou exportez les transactions au
             format tableur CSV.
           </p>

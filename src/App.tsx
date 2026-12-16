@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { User, onAuthStateChanged, signOut } from 'firebase/auth';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   Boxes,
+  Cloud,
   FileCheck2,
   FolderKanban,
+  HardDrive,
   History,
   LayoutDashboard,
   LogOut,
@@ -15,7 +17,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { AUTHORIZED_MANAGER_EMAIL, auth } from './firebase';
+import { AUTHORIZED_MANAGER_EMAIL, auth, googleProvider } from './firebase';
 import {
   Decharge,
   MainNavTab,
@@ -41,9 +43,26 @@ import {
   updateInventoryItem,
   updateOperationMeta,
 } from './services/firestoreService';
+import {
+  localAddOperationStockItem,
+  localAddReusableAsset,
+  localAdjustOperationStock,
+  localCancelTransactionWithReason,
+  localCreateBeneficiaire,
+  localCreateInventoryItem,
+  localCreateOperationWithSetup,
+  localDuplicateOperation,
+  localExecuteTransactionAtomic,
+  localFetchWorkspaceData,
+  localIncrementDechargeReprint,
+  localUpdateAppSettings,
+  localUpdateBeneficiaire,
+  localUpdateFormTemplate,
+  localUpdateInventoryItem,
+  localUpdateOperationMeta,
+} from './services/localStoreService';
 import { buildDefaultFormTemplate } from './utils/formDefaults';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthGate } from './components/AuthGate';
 import { DashboardView } from './components/DashboardView';
 import { OperationsListView } from './components/OperationsListView';
 import { NewOperationView } from './components/NewOperationView';
@@ -55,6 +74,8 @@ import { HistoriqueView } from './components/HistoriqueView';
 import { DechargesArchiveView } from './components/DechargesArchiveView';
 import { ParametresView } from './components/ParametresView';
 import { DechargePreviewModal } from './components/DechargePreviewModal';
+
+const STORAGE_MODE_KEY = 'registre_provincial_storage_mode';
 
 const NAV_ITEMS: Array<{ id: MainNavTab; label: string; icon: React.ReactNode }> = [
   { id: 'dashboard', label: 'Tableau de bord', icon: <LayoutDashboard className="w-4 h-4" /> },
@@ -71,6 +92,10 @@ const NAV_ITEMS: Array<{ id: MainNavTab; label: string; icon: React.ReactNode }>
 function MainAppShell() {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [storageMode, setStorageMode] = useState<'local' | 'cloud'>(() => {
+    const saved = localStorage.getItem(STORAGE_MODE_KEY);
+    return saved === 'cloud' ? 'cloud' : 'local';
+  });
 
   const [data, setData] = useState<WorkspaceData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -90,35 +115,73 @@ function MainAppShell() {
     return unsub;
   }, []);
 
-  const isAuthorized = Boolean(
+  const isAuthorizedCloudUser = Boolean(
     user &&
       user.email?.toLowerCase() === AUTHORIZED_MANAGER_EMAIL.toLowerCase() &&
       user.emailVerified,
   );
 
+  const effectiveMode: 'local' | 'cloud' =
+    storageMode === 'cloud' && isAuthorizedCloudUser ? 'cloud' : 'local';
+
   const refreshData = useCallback(async () => {
-    if (!user || !isAuthorized) return;
     setLoading(true);
     setLoadError('');
     try {
-      const workspace = await fetchWorkspaceData(user.uid);
-      setData(workspace);
+      if (effectiveMode === 'cloud' && user) {
+        const workspace = await fetchWorkspaceData(user.uid);
+        setData(workspace);
+      } else {
+        const localWorkspace = localFetchWorkspaceData();
+        setData(localWorkspace);
+      }
     } catch (err) {
       setLoadError(
-        err instanceof Error ? err.message : 'Erreur lors du chargement des données Firestore.',
+        err instanceof Error ? err.message : 'Erreur lors du chargement des données.',
       );
+      // Graceful fallback to local workspace if cloud fails
+      if (effectiveMode === 'cloud') {
+        setData(localFetchWorkspaceData());
+      }
     } finally {
       setLoading(false);
     }
-  }, [user, isAuthorized]);
+  }, [effectiveMode, user]);
 
   useEffect(() => {
-    if (authReady && isAuthorized) {
+    if (authReady || effectiveMode === 'local') {
       refreshData();
-    } else if (authReady && !isAuthorized) {
-      setData(null);
     }
-  }, [authReady, isAuthorized, refreshData]);
+  }, [authReady, effectiveMode, refreshData]);
+
+  const enableCloudSync = async () => {
+    setLoadError('');
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (
+        cred.user.email?.toLowerCase() !== AUTHORIZED_MANAGER_EMAIL.toLowerCase() ||
+        !cred.user.emailVerified
+      ) {
+        await signOut(auth);
+        setLoadError(
+          `Compte non autorisé (${cred.user.email}). Le mode local reste actif sans interruption.`,
+        );
+        return;
+      }
+      localStorage.setItem(STORAGE_MODE_KEY, 'cloud');
+      setStorageMode('cloud');
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Connexion Google annulée.');
+    }
+  };
+
+  const switchToLocalMode = async () => {
+    localStorage.setItem(STORAGE_MODE_KEY, 'local');
+    setStorageMode('local');
+    if (user) {
+      await signOut(auth).catch(() => {});
+    }
+  };
 
   const activeOperation = useMemo(
     () =>
@@ -127,10 +190,6 @@ function MainAppShell() {
         : null,
     [data, selectedOperationId],
   );
-
-  if (!authReady || !isAuthorized || !user) {
-    return <AuthGate authReady={authReady} user={user} />;
-  }
 
   const navigateTo = (tab: MainNavTab) => {
     setActiveNav(tab);
@@ -155,6 +214,8 @@ function MainAppShell() {
     ? `Opérations principales / ${activeOperation.titre}`
     : NAV_ITEMS.find((n) => n.id === activeNav)?.label || 'Tableau de bord';
 
+  const uid = user?.uid || 'local_gestionnaire';
+
   return (
     <div className="min-h-screen bg-[#F8F9FB] flex">
       {/* Mobile Sidebar Backdrop */}
@@ -165,7 +226,7 @@ function MainAppShell() {
         />
       )}
 
-      {/* Left Sidebar (260px desktop, drawer on mobile) */}
+      {/* Left Sidebar */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-slate-200 flex flex-col transition-transform lg:static lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
@@ -228,21 +289,45 @@ function MainAppShell() {
           })}
         </nav>
 
-        <div className="p-4 border-t border-slate-200 space-y-3">
+        <div className="p-4 border-t border-slate-200 space-y-2.5">
           <div className="min-w-0">
             <div className="text-xs font-medium text-slate-900 truncate">
               {data?.settings.gestionnaireNom || 'Gestionnaire'}
             </div>
-            <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
+            <div className="text-[11px] text-slate-500 truncate flex items-center gap-1 mt-0.5">
+              {effectiveMode === 'cloud' ? (
+                <>
+                  <Cloud className="w-3 h-3 text-[#16A34A] shrink-0" />
+                  <span className="truncate">{user?.email}</span>
+                </>
+              ) : (
+                <>
+                  <HardDrive className="w-3 h-3 text-[#1E3A5F] shrink-0" />
+                  <span>Accès direct (Mode local)</span>
+                </>
+              )}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => signOut(auth)}
-            className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            Déconnexion
-          </button>
+
+          {effectiveMode === 'cloud' ? (
+            <button
+              type="button"
+              onClick={switchToLocalMode}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Mode local (sans compte)
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={enableCloudSync}
+              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#1E3A5F] bg-white border border-slate-300 rounded-md hover:bg-slate-50"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              Sync Cloud (optionnel)
+            </button>
+          )}
         </div>
       </aside>
 
@@ -287,8 +372,15 @@ function MainAppShell() {
 
         <main className="flex-1 p-4 sm:p-8 max-w-[1400px] w-full mx-auto">
           {loadError && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-md text-xs text-[#DC2626]">
-              {loadError}
+            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-md text-xs text-[#DC2626] flex items-center justify-between gap-4">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => setLoadError('')}
+                className="text-red-700 font-medium underline shrink-0"
+              >
+                Fermer
+              </button>
             </div>
           )}
 
@@ -310,7 +402,7 @@ function MainAppShell() {
                 template={
                   data.formTemplates.find((t) => t.operationId === activeOperation.id) || {
                     id: `tpl_${activeOperation.id}`,
-                    ownerId: user.uid,
+                    ownerId: uid,
                     operationId: activeOperation.id,
                     version: activeOperation.formVersion || 1,
                     ...buildDefaultFormTemplate(
@@ -348,12 +440,18 @@ function MainAppShell() {
                 onPreviewDecharge={(d) => setPreviewDecharge(d)}
                 onSelectBeneficiaireProfile={openBeneficiaireProfile}
                 onCreateBeneficiaireInline={async (benData) => {
-                  const created = await createBeneficiaire(user.uid, benData);
+                  const created =
+                    effectiveMode === 'cloud'
+                      ? await createBeneficiaire(uid, benData)
+                      : localCreateBeneficiaire(benData);
                   await refreshData();
                   return created;
                 }}
                 onExecuteTransaction={async (txInput) => {
-                  const res = await executeTransactionAtomic(user.uid, txInput);
+                  const res =
+                    effectiveMode === 'cloud'
+                      ? await executeTransactionAtomic(uid, txInput)
+                      : localExecuteTransactionAtomic(txInput);
                   await refreshData();
                   return res;
                 }}
@@ -361,46 +459,80 @@ function MainAppShell() {
                   const items = data.transactionItems.filter(
                     (it) => it.transactionId === txDoc.id,
                   );
-                  await cancelTransactionWithReason(
-                    user.uid,
-                    txDoc,
-                    items,
-                    activeOperation,
-                    motif,
-                  );
+                  if (effectiveMode === 'cloud') {
+                    await cancelTransactionWithReason(
+                      uid,
+                      txDoc,
+                      items,
+                      activeOperation,
+                      motif,
+                    );
+                  } else {
+                    localCancelTransactionWithReason(
+                      txDoc,
+                      items,
+                      activeOperation,
+                      motif,
+                    );
+                  }
                   await refreshData();
                 }}
                 onAddStockItem={async (item) => {
-                  await addOperationStockItem(user.uid, activeOperation.id, item);
+                  if (effectiveMode === 'cloud') {
+                    await addOperationStockItem(uid, activeOperation.id, item);
+                  } else {
+                    localAddOperationStockItem(activeOperation.id, item);
+                  }
                   await refreshData();
                 }}
                 onAdjustStock={async (stock, mode, qty, motif) => {
-                  await adjustOperationStock(user.uid, stock, mode, qty, motif);
+                  if (effectiveMode === 'cloud') {
+                    await adjustOperationStock(uid, stock, mode, qty, motif);
+                  } else {
+                    localAdjustOperationStock(stock, mode, qty, motif);
+                  }
                   await refreshData();
                 }}
                 onAddReusableAsset={async (assetInput) => {
-                  await addReusableAsset(user.uid, activeOperation.id, assetInput);
+                  if (effectiveMode === 'cloud') {
+                    await addReusableAsset(uid, activeOperation.id, assetInput);
+                  } else {
+                    localAddReusableAsset(activeOperation.id, assetInput);
+                  }
                   await refreshData();
                 }}
                 onUpdateOperationMeta={async (patch, motif) => {
-                  await updateOperationMeta(user.uid, activeOperation, patch, motif);
+                  if (effectiveMode === 'cloud') {
+                    await updateOperationMeta(uid, activeOperation, patch, motif);
+                  } else {
+                    localUpdateOperationMeta(activeOperation, patch, motif);
+                  }
                   await refreshData();
                 }}
                 onUpdateFormTemplate={async (fields, columns, dechargeCfg) => {
                   const tpl = data.formTemplates.find(
                     (t) => t.operationId === activeOperation.id,
                   );
-                  if (tpl) {
+                  const tplId = tpl ? tpl.id : `tpl_${activeOperation.id}`;
+                  if (effectiveMode === 'cloud') {
                     await updateFormTemplate(
-                      user.uid,
+                      uid,
                       activeOperation,
-                      tpl.id,
+                      tplId,
                       fields,
                       columns,
                       dechargeCfg,
                     );
-                    await refreshData();
+                  } else {
+                    localUpdateFormTemplate(
+                      activeOperation,
+                      tplId,
+                      fields,
+                      columns,
+                      dechargeCfg,
+                    );
                   }
+                  await refreshData();
                 }}
                 onDuplicateOperation={async (newTitre, newDate, stockMode) => {
                   const tpl = data.formTemplates.find(
@@ -409,15 +541,25 @@ function MainAppShell() {
                   const opStocks = data.stocks.filter(
                     (s) => s.operationId === activeOperation.id,
                   );
-                  const newOpId = await duplicateOperation(
-                    user.uid,
-                    activeOperation,
-                    tpl,
-                    opStocks,
-                    newTitre,
-                    newDate,
-                    stockMode,
-                  );
+                  const newOpId =
+                    effectiveMode === 'cloud'
+                      ? await duplicateOperation(
+                          uid,
+                          activeOperation,
+                          tpl,
+                          opStocks,
+                          newTitre,
+                          newDate,
+                          stockMode,
+                        )
+                      : localDuplicateOperation(
+                          activeOperation,
+                          tpl,
+                          opStocks,
+                          newTitre,
+                          newDate,
+                          stockMode,
+                        );
                   await refreshData();
                   setSelectedOperationId(newOpId);
                 }}
@@ -444,25 +586,43 @@ function MainAppShell() {
                 onDuplicate={async (srcOp: Operation, newTitre, newDate, stockMode) => {
                   const tpl = data.formTemplates.find((t) => t.operationId === srcOp.id);
                   const opStocks = data.stocks.filter((s) => s.operationId === srcOp.id);
-                  const newId = await duplicateOperation(
-                    user.uid,
-                    srcOp,
-                    tpl,
-                    opStocks,
-                    newTitre,
-                    newDate,
-                    stockMode,
-                  );
+                  const newId =
+                    effectiveMode === 'cloud'
+                      ? await duplicateOperation(
+                          uid,
+                          srcOp,
+                          tpl,
+                          opStocks,
+                          newTitre,
+                          newDate,
+                          stockMode,
+                        )
+                      : localDuplicateOperation(
+                          srcOp,
+                          tpl,
+                          opStocks,
+                          newTitre,
+                          newDate,
+                          stockMode,
+                        );
                   await refreshData();
                   openOperation(newId);
                 }}
                 onChangeStatus={async (op, statut: StatutOperation) => {
-                  await updateOperationMeta(
-                    user.uid,
-                    op,
-                    { statut },
-                    `Changement de statut vers « ${statut} »`,
-                  );
+                  if (effectiveMode === 'cloud') {
+                    await updateOperationMeta(
+                      uid,
+                      op,
+                      { statut },
+                      `Changement de statut vers « ${statut} »`,
+                    );
+                  } else {
+                    localUpdateOperationMeta(
+                      op,
+                      { statut },
+                      `Changement de statut vers « ${statut} »`,
+                    );
+                  }
                   await refreshData();
                 }}
               />
@@ -471,7 +631,10 @@ function MainAppShell() {
                 inventoryItems={data.inventoryItems}
                 onCancel={() => navigateTo('operations')}
                 onCreate={async (input) => {
-                  const opId = await createOperationWithSetup(user.uid, input);
+                  const opId =
+                    effectiveMode === 'cloud'
+                      ? await createOperationWithSetup(uid, input)
+                      : localCreateOperationWithSetup(input);
                   await refreshData();
                   openOperation(opId);
                   return opId;
@@ -486,12 +649,19 @@ function MainAppShell() {
                 decharges={data.decharges}
                 initialSelectedId={selectedBeneficiaireId}
                 onCreate={async (benData) => {
-                  const created = await createBeneficiaire(user.uid, benData);
+                  const created =
+                    effectiveMode === 'cloud'
+                      ? await createBeneficiaire(uid, benData)
+                      : localCreateBeneficiaire(benData);
                   await refreshData();
                   return created;
                 }}
                 onUpdate={async (id, benData) => {
-                  await updateBeneficiaire(user.uid, id, benData);
+                  if (effectiveMode === 'cloud') {
+                    await updateBeneficiaire(uid, id, benData);
+                  } else {
+                    localUpdateBeneficiaire(id, benData);
+                  }
                   await refreshData();
                 }}
                 onOpenOperation={openOperation}
@@ -501,12 +671,19 @@ function MainAppShell() {
               <ArticlesView
                 items={data.inventoryItems}
                 onCreate={async (itemData) => {
-                  const created = await createInventoryItem(user.uid, itemData);
+                  const created =
+                    effectiveMode === 'cloud'
+                      ? await createInventoryItem(uid, itemData)
+                      : localCreateInventoryItem(itemData);
                   await refreshData();
                   return created;
                 }}
                 onUpdate={async (id, itemData) => {
-                  await updateInventoryItem(user.uid, id, itemData);
+                  if (effectiveMode === 'cloud') {
+                    await updateInventoryItem(uid, id, itemData);
+                  } else {
+                    localUpdateInventoryItem(id, itemData);
+                  }
                   await refreshData();
                 }}
               />
@@ -538,8 +715,16 @@ function MainAppShell() {
               <ParametresView
                 settings={data.settings}
                 workspaceData={data}
+                storageMode={effectiveMode}
+                userEmail={user?.email}
+                onEnableCloud={enableCloudSync}
+                onSwitchToLocal={switchToLocalMode}
                 onSaveSettings={async (patch) => {
-                  await updateAppSettings(user.uid, patch);
+                  if (effectiveMode === 'cloud') {
+                    await updateAppSettings(uid, patch);
+                  } else {
+                    localUpdateAppSettings(patch);
+                  }
                   await refreshData();
                 }}
               />
@@ -555,7 +740,11 @@ function MainAppShell() {
           settings={data.settings}
           onClose={() => setPreviewDecharge(null)}
           onPrinted={async (d) => {
-            await incrementDechargeReprint(d);
+            if (effectiveMode === 'cloud') {
+              await incrementDechargeReprint(d);
+            } else {
+              localIncrementDechargeReprint(d.id);
+            }
             await refreshData();
           }}
         />
